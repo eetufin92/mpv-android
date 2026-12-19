@@ -2,8 +2,9 @@
 buildscript {
     ext.kotlin_version = '2.2.21'
     repositories {
-        mavenCentral()
         google()
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }
+        mavenCentral()
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:9.2.1'
@@ -13,8 +14,9 @@ buildscript {
 
 allprojects {
     repositories {
-        mavenCentral()
         google()
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }
+        mavenCentral()
     }
 }
 

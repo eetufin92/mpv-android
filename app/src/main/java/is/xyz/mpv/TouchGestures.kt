@@ -99,9 +99,8 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
         // same as below, we rescale it inside MPVActivity
         private const val CONTROL_VOLUME_MAX = 1.5f
 
-        // brightness is scaled 0..1; max's not 1f so that user does not have to start from the bottom
-        // if they want to go from none to full brightness
-        private const val CONTROL_BRIGHT_MAX = 1.5f
+        // brightness is scaled 0..1 across full height
+        private const val CONTROL_BRIGHT_MAX = 1.0f
 
         // do not trigger on X% of screen top/bottom
         // this is so that user can open android status bar
@@ -125,19 +124,8 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
             lastTapTime = 0 // finger was held too long, reset
             return false
         }
-        if (now - lastTapTime < TAP_DURATION) {
-            // [ Left 28% ] [    Center    ] [ Right 28% ]
-            if (p.x <= width * 0.28f)
-                tapGestureLeft?.let { sendPropertyChange(it, -1f); return true }
-            else if (p.x >= width * 0.72f)
-                tapGestureRight?.let { sendPropertyChange(it, 1f); return true }
-            else
-                tapGestureCenter?.let { sendPropertyChange(it, 0f); return true }
-            lastTapTime = 0
-        } else {
-            lastTapTime = now
-        }
-        return false
+        sendPropertyChange(PropertyChange.PlayPause, p.x)
+        return true
     }
 
     private fun processMovement(p: PointF): Boolean {
@@ -157,8 +145,10 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
                     stateDirection = 0
                     lastSeekX = p.x
                     accumulatedSeekSec = 0f
+                } else if (abs(dy) > trigger && initialPos.x > width / 2f) {
+                    state = gestureVertRight
+                    stateDirection = 1
                 }
-                // vertical gestures disabled
                 // send Init so that it has a chance to cache values before we start modifying them
                 if (state != State.Down)
                     sendPropertyChange(PropertyChange.Init, 0f)
@@ -176,7 +166,8 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
                 sendPropertyChange(PropertyChange.Seek, accumulatedSeekSec)
             }
             State.ControlVolume -> {}
-            State.ControlBright -> {}
+            State.ControlBright ->
+                sendPropertyChange(PropertyChange.Bright, CONTROL_BRIGHT_MAX * (-dy / height))
         }
         return state != State.Up && state != State.Down
     }
@@ -195,7 +186,7 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
     fun syncSettings(prefs: SharedPreferences, resources: Resources) {
         gestureHoriz = State.ControlSeek
         gestureVertLeft = State.Down
-        gestureVertRight = State.Down
+        gestureVertRight = State.ControlBright
         tapGestureLeft = null
         tapGestureCenter = null
         tapGestureRight = null
@@ -214,7 +205,7 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
         val point = PointF(e.x, e.y)
         when (e.actionMasked) {
             MotionEvent.ACTION_UP -> {
-                if (state == State.Down && (e.eventTime - e.downTime) > 500) {
+                if (state == State.Down && (e.eventTime - e.downTime) > 300) {
                     sendPropertyChange(PropertyChange.DoubleSpeed, 0f)
                     gestureHandled = true
                 } else {
@@ -225,7 +216,7 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
                 state = State.Up
             }
             MotionEvent.ACTION_CANCEL -> {
-                if (state == State.Down && (e.eventTime - e.downTime) > 500) {
+                if (state == State.Down && (e.eventTime - e.downTime) > 300) {
                     sendPropertyChange(PropertyChange.DoubleSpeed, 0f)
                 }
                 reset()
@@ -242,7 +233,7 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
                 gestureHandled = true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (state == State.Down && (e.eventTime - e.downTime) > 500) {
+                if (state == State.Down && (e.eventTime - e.downTime) > 300) {
                     // Tap and hold detected
                     sendPropertyChange(PropertyChange.DoubleSpeed, 1f)
                     gestureHandled = true

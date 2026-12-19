@@ -31,6 +31,8 @@ import android.util.Rational
 import androidx.core.content.ContextCompat
 import android.view.*
 import android.widget.GridLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.view.ViewGroup.MarginLayoutParams
 import android.widget.Button
 import android.widget.SeekBar
@@ -53,8 +55,10 @@ import androidx.core.view.updateLayoutParams
 import androidx.media.AudioAttributesCompat
 import androidx.media.AudioFocusRequestCompat
 import androidx.media.AudioManagerCompat
+import `is`.xyz.mpv.preferences.PreferenceActivity
 import java.io.File
 import java.lang.IllegalArgumentException
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -147,6 +151,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
 
         override fun run() {
             binding.topControls.animate().alpha(0f).setDuration(CONTROLS_FADE_DURATION)
+            binding.topLeftControls.animate().alpha(0f).setDuration(CONTROLS_FADE_DURATION)
             binding.controls.animate().alpha(0f).setDuration(CONTROLS_FADE_DURATION).setListener(listener)
         }
     }
@@ -169,6 +174,105 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         // okay this doesn't actually fade...
         override fun run() {
             binding.gestureTextView.visibility = View.GONE
+        }
+    }
+
+    private val topPopupHandler = Handler(Looper.getMainLooper())
+    private val topPopupHideRunnable = Runnable {
+        binding.topPopupContainer.visibility = View.GONE
+    }
+
+    private var tapCount = 0
+    private var tapIsRight = true
+    private val tapHandler = Handler(Looper.getMainLooper())
+    private val tapCommitRunnable = Runnable {
+        if (tapCount == 1) {
+            toggleControls()
+        } else if (tapCount >= 2) {
+            val baseSeconds = when (tapCount) {
+                2 -> 5.0
+                3 -> 10.0
+                else -> 30.0
+            }
+            val speed = player.playbackSpeed ?: 1.0
+            val fps = (player.estimatedVfFps ?: 30.0).coerceAtLeast(1.0)
+            val finalSeconds = max(baseSeconds * speed, 1.0 / fps)
+            val direction = if (tapIsRight) 1.0 else -1.0
+            val duration = psc.duration / 1000.0
+            val curPos = player.timePos ?: (psc.position / 1000.0)
+            val target = (curPos + direction * finalSeconds).let {
+                if (duration > 0.0) it.coerceIn(0.0, duration) else max(0.0, it)
+            }
+            player.timePos = target
+            scheduleTopPopupHide(400L)
+        }
+        tapCount = 0
+    }
+
+    private fun showTopPopup(text: String, isRight: Boolean, isSpeed: Boolean, autoHideMs: Long? = null) {
+        topPopupHandler.removeCallbacks(topPopupHideRunnable)
+        binding.topPopupIcon.setImageResource(
+            when {
+                isSpeed -> R.drawable.ic_speed_white_24dp
+                isRight -> R.drawable.ic_forward_10_white_24dp
+                else -> R.drawable.ic_replay_10_white_24dp
+            }
+        )
+        binding.topPopupText.text = text
+        binding.topPopupContainer.visibility = View.VISIBLE
+        if (autoHideMs != null) {
+            topPopupHandler.postDelayed(topPopupHideRunnable, autoHideMs)
+        }
+    }
+
+    private fun scheduleTopPopupHide(delayMs: Long) {
+        topPopupHandler.removeCallbacks(topPopupHideRunnable)
+        topPopupHandler.postDelayed(topPopupHideRunnable, delayMs)
+    }
+
+    private fun hideTopPopup() {
+        topPopupHandler.removeCallbacks(topPopupHideRunnable)
+        binding.topPopupContainer.visibility = View.GONE
+    }
+
+    private fun onTapAt(x: Float) {
+        val vw = binding.root.width.toFloat().coerceAtLeast(1f)
+        val tapOnRight = x > vw / 2f
+        if (tapCount > 0 && tapIsRight != tapOnRight) {
+            tapCount = 1
+        } else {
+            tapCount++
+        }
+        tapIsRight = tapOnRight
+
+        if (tapCount >= 2) {
+            val baseSeconds = when (tapCount) {
+                2 -> 5.0
+                3 -> 10.0
+                else -> 30.0
+            }
+            val speed = player.playbackSpeed ?: 1.0
+            val fps = (player.estimatedVfFps ?: 30.0).coerceAtLeast(1.0)
+            val finalSeconds = max(baseSeconds * speed, 1.0 / fps)
+            val label = if (finalSeconds < 1.0) {
+                "${(finalSeconds * 1000).roundToInt()}ms"
+            } else {
+                String.format(Locale.US, "%.1fs", finalSeconds)
+            }
+            showTopPopup(if (tapOnRight) "+$label" else "-$label", tapOnRight, isSpeed = false)
+        }
+
+        tapHandler.removeCallbacks(tapCommitRunnable)
+        tapHandler.postDelayed(tapCommitRunnable, 200L)
+    }
+
+    private fun stepOrSeek(direction: Int) {
+        val isPaused = player.paused ?: false
+        val speed = player.playbackSpeed ?: 1.0
+        if (isPaused && speed <= 0.015) {
+            MPVLib.command(arrayOf(if (direction > 0) "frame-step" else "frame-back-step"))
+        } else {
+            MPVLib.command(arrayOf("seek", "${direction * 10}", "relative"))
         }
     }
 
@@ -206,9 +310,12 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
     private fun initListeners() {
         with (binding) {
             cycleAudioBtn.setOnClickListener { pickAudio() }
-            cycleSubsBtn.setOnClickListener { pickSub() }
+            cycleSubsBtn.setOnClickListener { pickTracks() }
+            rewindBtn.setOnClickListener { stepOrSeek(-1) }
             playBtn.setOnClickListener { player.cyclePause() }
+            forwardBtn.setOnClickListener { stepOrSeek(1) }
             cycleDecoderBtn.setOnClickListener { pickDecoder() }
+            speedControlContainer.setOnClickListener { pickSpeed() }
             cycleSpeedBtn.setOnClickListener { pickSpeed() }
             muteBtn.setOnClickListener { toggleMute() }
             videoSettingsBtn.setOnClickListener { openVideoSettings() }
@@ -234,8 +341,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 val inPinchCooldown = (now - lastScaleEndTime) <= 300
 
                 if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
-                    singleFingerPanArmed = false
-                    isSingleFingerPanning = false
+                    gestures.reset()
                     if (isDoubleSpeedActive) {
                         onPropertyChange(PropertyChange.DoubleSpeed, 0f)
                     }
@@ -243,15 +349,11 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
 
                 if (scaleGestureDetector.isInProgress || e.pointerCount >= 2 || inPinchCooldown) {
                     if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
-                        singleFingerPanArmed = false
-                        isSingleFingerPanning = false
                         if (isDoubleSpeedActive) {
                             onPropertyChange(PropertyChange.DoubleSpeed, 0f)
                         }
                     }
                     true
-                } else if (viewScale > ZOOM_ACTIVE_THRESHOLD || viewScale < (1.0f / ZOOM_ACTIVE_THRESHOLD)) {
-                    handleZoomedSingleFingerTouch(e)
                 } else {
                     gestures.onTouchEvent(e)
                 }
@@ -291,14 +393,6 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
     private var prevFocusX = 0.0f
     private var prevFocusY = 0.0f
 
-    private var singleFingerPanArmed = false
-    private var isSingleFingerPanning = false
-    private var panDownX = 0.0f
-    private var panDownY = 0.0f
-    private var panLastX = 0.0f
-    private var panLastY = 0.0f
-    private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop.toFloat() }
-
     private fun applyVideoTransform(scale: Float, tx: Float, ty: Float) {
         val clampedScale = scale.coerceIn(MIN_VIDEO_SCALE, MAX_VIDEO_SCALE)
         val vw = binding.root.width.toFloat()
@@ -318,66 +412,6 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
 
     private fun resetVideoTransform() {
         applyVideoTransform(1.0f, 0.0f, 0.0f)
-    }
-
-    private fun handleZoomedSingleFingerTouch(e: MotionEvent): Boolean {
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                singleFingerPanArmed = true
-                isSingleFingerPanning = false
-                panDownX = e.x
-                panDownY = e.y
-                panLastX = e.x
-                panLastY = e.y
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (!singleFingerPanArmed) return false
-                if (!isSingleFingerPanning) {
-                    val dist = sqrt((e.x - panDownX) * (e.x - panDownX) + (e.y - panDownY) * (e.y - panDownY))
-                    if (dist > touchSlop) {
-                        isSingleFingerPanning = true
-                        mightWantToToggleControls = false
-                        if (isDoubleSpeedActive) {
-                            onPropertyChange(PropertyChange.DoubleSpeed, 0f)
-                        }
-                        panLastX = e.x
-                        panLastY = e.y
-                    } else if ((e.eventTime - e.downTime) > 500L) {
-                        mightWantToToggleControls = false
-                        onPropertyChange(PropertyChange.DoubleSpeed, 1f)
-                    }
-                }
-                if (isSingleFingerPanning) {
-                    val dx = e.x - panLastX
-                    val dy = e.y - panLastY
-                    applyVideoTransform(viewScale, viewTranslationX + dx, viewTranslationY + dy)
-                    panLastX = e.x
-                    panLastY = e.y
-                }
-                return true
-            }
-            MotionEvent.ACTION_UP -> {
-                val wasPanning = isSingleFingerPanning
-                val wasSpeedBoost = isDoubleSpeedActive
-                singleFingerPanArmed = false
-                isSingleFingerPanning = false
-                if (wasSpeedBoost) {
-                    onPropertyChange(PropertyChange.DoubleSpeed, 0f)
-                }
-                // Return false on a stationary short tap so dispatchTouchEvent toggles controls
-                return wasPanning || wasSpeedBoost
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                singleFingerPanArmed = false
-                isSingleFingerPanning = false
-                if (isDoubleSpeedActive) {
-                    onPropertyChange(PropertyChange.DoubleSpeed, 0f)
-                }
-                return true
-            }
-        }
-        return false
     }
 
     private var playbackHasStarted = false
@@ -406,8 +440,6 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         scaleGestureDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
                 gestures.reset()
-                singleFingerPanArmed = false
-                isSingleFingerPanning = false
                 mightWantToToggleControls = false
                 if (isDoubleSpeedActive) {
                     onPropertyChange(PropertyChange.DoubleSpeed, 0f)
@@ -530,6 +562,8 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
 
         // Suppress any further callbacks
         activityIsForeground = false
+        tapHandler.removeCallbacksAndMessages(null)
+        topPopupHandler.removeCallbacksAndMessages(null)
 
         if (becomingNoisyReceiverRegistered) {
             unregisterReceiver(becomingNoisyReceiver)
@@ -695,7 +729,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         this.ignoreAudioFocus = prefs.getBoolean("ignore_audio_focus", false)
         this.playlistExitWarning = prefs.getBoolean("playlist_exit_warning", true)
         this.newIntentReplace = prefs.getBoolean("new_intent_replace", false)
-        this.smoothSeekGesture = prefs.getBoolean("seek_gesture_smooth", false)
+        this.smoothSeekGesture = prefs.getBoolean("seek_gesture_smooth", true)
     }
 
     private fun writeSettings() {
@@ -901,14 +935,17 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         fadeHandler.removeCallbacks(fadeRunnable)
         binding.controls.animate().cancel()
         binding.topControls.animate().cancel()
+        binding.topLeftControls.animate().cancel()
 
         // reset controls alpha to be visible
         binding.controls.alpha = 1f
         binding.topControls.alpha = 1f
+        binding.topLeftControls.alpha = 1f
 
         if (binding.controls.visibility != View.VISIBLE) {
             binding.controls.visibility = View.VISIBLE
             binding.topControls.visibility = View.VISIBLE
+            binding.topLeftControls.visibility = View.VISIBLE
 
             if (this.statsFPS) {
                 updateStats()
@@ -932,6 +969,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         // see http://stackoverflow.com/a/12655713/2606891
         binding.controls.visibility = View.GONE
         binding.topControls.visibility = View.GONE
+        binding.topLeftControls.visibility = View.GONE
         binding.statsTextView.visibility = View.GONE
 
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
@@ -1011,16 +1049,10 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
 
         if (super.dispatchTouchEvent(ev)) {
             // reset delay if the event has been handled
-            // ideally we'd want to know if the event was delivered to controls, but we can't
             if (binding.controls.visibility == View.VISIBLE && !fadeRunnable.hasStarted)
                 showControls()
             if (ev.action == MotionEvent.ACTION_UP)
                 return true
-        }
-        if (ev.action == MotionEvent.ACTION_DOWN)
-            mightWantToToggleControls = true
-        if (ev.action == MotionEvent.ACTION_UP && mightWantToToggleControls) {
-            toggleControls()
         }
         return true
     }
@@ -1029,7 +1061,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
      * Returns views eligible for dpad button navigation
      */
     private fun dpadButtons(): Sequence<View> {
-        val groups = arrayOf(binding.controlsButtonGroup, binding.topControls)
+        val groups = arrayOf(binding.controlsButtonGroup, binding.topLeftControls, binding.topControls)
         return sequence {
             for (g in groups) {
                 for (i in 0 until g.childCount) {
@@ -1476,6 +1508,131 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
 
     private fun pickSub() = selectTrack("sub", { player.sid }, { player.sid = it })
 
+    private fun pickTracks() {
+        val restore = pauseForDialog()
+        lateinit var dialog: AlertDialog
+
+        fun addSectionHeader(container: LinearLayout, title: String) {
+            val tv = TextView(this).apply {
+                text = title
+                setTextColor(0xFFAAAAAA.toInt())
+                textSize = 13f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(4, 20, 4, 8)
+            }
+            container.addView(tv)
+        }
+
+        fun addTrackPill(
+            container: LinearLayout,
+            label: String,
+            isSelected: Boolean,
+            onClick: () -> Unit
+        ) {
+            val btn = Button(this, null, androidx.appcompat.R.attr.buttonStyleSmall).apply {
+                text = label
+                isAllCaps = false
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setPadding(32, 20, 32, 20)
+                setBackgroundResource(if (isSelected) R.drawable.pill_button_selected else R.drawable.pill_button)
+                setTextColor(if (isSelected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.setMargins(0, 6, 0, 6)
+                layoutParams = lp
+                setOnClickListener { onClick() }
+            }
+            container.addView(btn)
+        }
+
+        fun openExternalTrack(type: String) {
+            dialog.dismiss()
+            val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                this.type = if (type == "audio") "audio/*" else "*/*"
+                addCategory(Intent.CATEGORY_OPENABLE)
+            }
+            val code = if (type == "audio") RCODE_EXTERNAL_AUDIO else RCODE_EXTERNAL_SUB
+            activityResultCallbacks[code] = { result, data ->
+                if (result == RESULT_OK) {
+                    val uri = data?.data
+                    if (uri != null) {
+                        MPVLib.command(arrayOf(if (type == "audio") "audio-add" else "sub-add", uri.toString()))
+                    }
+                }
+                restore()
+            }
+            startActivityForResult(intent, code)
+        }
+
+        val view = layoutInflater.inflate(R.layout.dialog_speed_grid, null)
+        val grid = view.findViewById<GridLayout>(R.id.speedGrid)
+        val title = view.findViewById<TextView>(R.id.speedTitle)
+        title.text = "Tracks"
+
+        val parentLayout = grid.parent as LinearLayout
+        val gridIndex = parentLayout.indexOfChild(grid)
+        parentLayout.removeView(grid)
+
+        val listContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        parentLayout.addView(listContainer, gridIndex)
+
+        // Audio section
+        addSectionHeader(listContainer, "AUDIO TRACKS")
+        val audioTracks = player.tracks.getValue("audio")
+        val currentAid = player.aid
+        for (track in audioTracks) {
+            addTrackPill(listContainer, track.name, track.mpvId == currentAid) {
+                player.aid = track.mpvId
+                trackSwitchNotification { TrackData(track.mpvId, "audio") }
+                dialog.dismiss()
+            }
+        }
+        addTrackPill(listContainer, "Open Audio File...", false) {
+            openExternalTrack("audio")
+        }
+
+        // Subtitles section
+        addSectionHeader(listContainer, "SUBTITLES")
+        val subTracks = player.tracks.getValue("sub")
+        val currentSid = player.sid
+        for (track in subTracks) {
+            addTrackPill(listContainer, track.name, track.mpvId == currentSid) {
+                player.sid = track.mpvId
+                trackSwitchNotification { TrackData(track.mpvId, "sub") }
+                dialog.dismiss()
+            }
+        }
+        addTrackPill(listContainer, "Open Subtitle File...", false) {
+            openExternalTrack("sub")
+        }
+
+        dialog = with(AlertDialog.Builder(this, R.style.ModernOverlayDialog)) {
+            setView(view)
+            setOnDismissListener { restore() }
+            create()
+        }
+        dialog.show()
+        val width = (resources.displayMetrics.widthPixels * 0.85).toInt()
+        val maxHeight = (resources.displayMetrics.heightPixels * 0.78).toInt()
+        dialog.window?.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
+        if (view is ScrollView) {
+            view.post {
+                if (view.height > maxHeight) {
+                    dialog.window?.setLayout(width, maxHeight)
+                }
+            }
+        }
+        dialog.findViewById<View>(R.id.dismissBtn)?.setOnClickListener { dialog.dismiss() }
+    }
+
     private fun openPlaylistMenu(restore: StateRestoreCallback) {
         val impl = PlaylistDialog(player)
         lateinit var dialog: AlertDialog
@@ -1596,6 +1753,10 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         dialog.window?.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
         
         dialog.findViewById<View>(R.id.doneBtn)?.setOnClickListener { dialog.dismiss() }
+        dialog.findViewById<View>(R.id.settingsBtn)?.setOnClickListener {
+            dialog.dismiss()
+            startActivity(Intent(this, PreferenceActivity::class.java))
+        }
         dialog.findViewById<View>(R.id.advancedBtn)?.setOnClickListener {
             dialog.dismiss()
             openAdvancedMenu(restore)
@@ -1924,9 +2085,8 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
     }
 
     private fun updateAudioUI() {
-        val audioButtons = arrayOf(R.id.cycleAudioBtn, R.id.playBtn, R.id.cycleSpeedBtn)
-        val videoButtons = arrayOf(R.id.cycleAudioBtn, R.id.cycleSubsBtn, R.id.playBtn,
-                R.id.cycleDecoderBtn, R.id.cycleSpeedBtn)
+        val audioButtons = arrayOf(R.id.rewindBtn, R.id.playBtn, R.id.forwardBtn)
+        val videoButtons = arrayOf(R.id.rewindBtn, R.id.playBtn, R.id.forwardBtn)
 
         val shouldUseAudioUI = isPlayingAudioOnly()
         if (shouldUseAudioUI == useAudioUI)
@@ -2304,6 +2464,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
 
     private var initialSeek = 0f
     private var lastSeekPosExact = -1f
+    private var lastSmoothSeekTimeMs = 0L
     private var initialBright = 0f
     private var initialVolume = 0
     private var maxVolume = 0
@@ -2324,8 +2485,9 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             PropertyChange.Init -> {
                 mightWantToToggleControls = false
 
-                initialSeek = (psc.position / 1000f)
+                initialSeek = (player.timePos ?: (psc.position / 1000.0)).toFloat()
                 lastSeekPosExact = -1f
+                lastSmoothSeekTimeMs = 0L
                 initialBright = Utils.getScreenBrightness(this) ?: 0.5f
                 with (audioManager!!) {
                     initialVolume = getStreamVolume(STREAM_TYPE)
@@ -2358,7 +2520,11 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 val newPos = newPosExact.roundToInt()
                 val newDiff = (newPosExact - initialSeek).roundToInt()
                 if (smoothSeekGesture) {
-                    player.timePos = newPosExact.toDouble() // (exact seek)
+                    val nowMs = SystemClock.uptimeMillis()
+                    if (nowMs - lastSmoothSeekTimeMs >= 45L) {
+                        player.timePos = newPosExact.toDouble()
+                        lastSmoothSeekTimeMs = nowMs
+                    }
                 } else {
                     // seek faster than assigning to timePos, then refine on Finalize
                     MPVLib.command(arrayOf("seek", "$newPosExact", "absolute+keyframes"))
@@ -2387,7 +2553,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 gestureTextView.text = getString(R.string.ui_brightness, newBrightPercent)
             }
             PropertyChange.Finalize -> {
-                if (!smoothSeekGesture && lastSeekPosExact >= 0f) {
+                if (lastSeekPosExact >= 0f) {
                     player.timePos = lastSeekPosExact.toDouble()
                     lastSeekPosExact = -1f
                 }
@@ -2406,21 +2572,20 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 gestureTextView.text = getString(R.string.ui_seek_distance, Utils.prettyTime(newPos), diffText)
                 fadeGestureText()
             }
-            PropertyChange.PlayPause -> player.cyclePause()
+            PropertyChange.PlayPause -> onTapAt(diff)
             PropertyChange.DoubleSpeed -> {
                 if (diff > 0.5f) {
                     if (!isDoubleSpeedActive) {
                         speedBeforeDoubleSpeed = player.playbackSpeed ?: 1.0
                         MPVLib.setPropertyDouble("speed", 2.0)
                         isDoubleSpeedActive = true
-                        gestureTextView.text = "2x Speed"
-                        gestureTextView.visibility = View.VISIBLE
+                        showTopPopup("2X Speed", isRight = true, isSpeed = true)
                     }
                 } else {
                     if (isDoubleSpeedActive) {
                         MPVLib.setPropertyDouble("speed", speedBeforeDoubleSpeed)
                         isDoubleSpeedActive = false
-                        gestureTextView.visibility = View.GONE
+                        hideTopPopup()
                     }
                 }
             }
@@ -2434,7 +2599,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
     companion object {
         private const val TAG = "mpv"
         // how long should controls be displayed on screen (ms)
-        private const val CONTROLS_DISPLAY_TIMEOUT = 1500L
+        private const val CONTROLS_DISPLAY_TIMEOUT = 3000L
         // how long controls fade to disappear (ms)
         private const val CONTROLS_FADE_DURATION = 500L
         // smallest aspect ratio that is considered non-square
@@ -2454,6 +2619,5 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         // View-level pinch/pan/zoom bounds
         private const val MIN_VIDEO_SCALE = 0.1f
         private const val MAX_VIDEO_SCALE = 10.0f
-        private const val ZOOM_ACTIVE_THRESHOLD = 1.01f
     }
 }

@@ -17,6 +17,155 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
+        <!-- Top-Left Controls (Mute, Speed, Decoder) -->
+        <LinearLayout
+            android:id="@+id/topLeftControls"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentStart="true"
+            android:layout_alignParentTop="true"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="16dp"
+            android:gravity="top"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/muteBtn"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/circle_button_bg"
+                android:contentDescription="Mute"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ic_volume_up_white_24dp"
+                app:tint="@color/tint_normal" />
+
+            <LinearLayout
+                android:id="@+id/speedControlContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/circle_button_bg"
+                    android:padding="8dp"
+                    android:scaleType="centerInside"
+                    app:srcCompat="@drawable/ic_speed_white_24dp"
+                    app:tint="@color/tint_normal" />
+
+                <TextView
+                    android:id="@+id/cycleSpeedBtn"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textColor="@android:color/white"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    tools:text="1.0x" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/cycleDecoderBtn"
+                style="?buttonBarButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/circle_button_bg"
+                android:minWidth="40dp"
+                android:paddingHorizontal="10dp"
+                android:textColor="@android:color/white"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                tools:text="HW+" />
+        </LinearLayout>
+
+        <!-- Top-Right Controls (Lock, PiP, Rotate, Tracks, Video Adjustments) -->
+        <LinearLayout
+            android:id="@+id/top_controls"
+            style="?buttonBarStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentTop="true"
+            android:layout_alignParentEnd="true"
+            android:layout_marginTop="16dp"
+            android:layout_marginEnd="16dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/topLockBtn"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/circle_button_bg"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ic_lock_24dp"
+                app:tint="@color/tint_normal" />
+
+            <ImageButton
+                android:id="@+id/topPiPBtn"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/circle_button_bg"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ic_picture_in_picture_24dp"
+                app:tint="@color/tint_normal" />
+
+            <ImageButton
+                android:id="@+id/topOrientationBtn"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/circle_button_bg"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ic_rotate_90_degrees_ccw_white_24dp"
+                app:tint="@color/tint_normal" />
+
+            <ImageButton
+                android:id="@+id/cycleSubsBtn"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/circle_button_bg"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ic_subtitles_black_24dp"
+                app:tint="@color/tint_normal" />
+
+            <ImageButton
+                android:id="@+id/videoSettingsBtn"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/circle_button_bg"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ic_settings_black_24dp"
+                app:tint="@color/tint_normal" />
+
+            <ImageButton
+                android:id="@+id/cycleAudioBtn"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/circle_button_bg"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                android:visibility="gone"
+                app:srcCompat="@drawable/ic_audiotrack_black_24dp"
+                app:tint="@color/tint_normal" />
+        </LinearLayout>
+
+        <!-- Bottom Controls -->
         <LinearLayout
             android:id="@+id/controls"
             style="?buttonBarStyle"
@@ -24,16 +173,15 @@
             android:layout_height="wrap_content"
             android:layout_alignParentBottom="true"
             android:layout_centerHorizontal="true"
-            android:layout_marginLeft="24dp"
-            android:layout_marginTop="60dp"
-            android:layout_marginRight="24dp"
-            android:layout_marginBottom="60dp"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
+            android:layout_marginBottom="24dp"
             android:orientation="vertical">
 
             <LinearLayout
                 android:id="@+id/controls_title_group"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:visibility="gone"
                 tools:visibility="visible">
@@ -76,7 +224,8 @@
             <LinearLayout
                 android:id="@+id/controls_seekbar_group"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
                 android:layoutDirection="ltr"
                 android:orientation="horizontal"
                 android:weightSum="100">
@@ -84,28 +233,35 @@
                 <TextView
                     android:id="@+id/playbackPositionTxt"
                     android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:padding="8dp"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/top_popup_bg"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="3dp"
                     android:textColor="@android:color/white"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
                     tools:text="00:00" />
 
                 <SeekBar
                     android:id="@+id/playbackSeekbar"
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
                     android:layout_gravity="center_vertical"
                     android:layout_weight="100"
-                    android:minHeight="24dp"
+                    android:minHeight="28dp"
+                    android:paddingHorizontal="8dp"
                     android:progressBackgroundTint="@color/tint_seekbar_bg" />
 
                 <TextView
                     android:id="@+id/playbackDurationTxt"
                     android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:padding="8dp"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/top_popup_bg"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="3dp"
                     android:textColor="@android:color/white"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
                     tools:text="13:37" />
 
             </LinearLayout>
@@ -113,78 +269,88 @@
             <LinearLayout
                 android:id="@+id/controls_button_group"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:layoutDirection="ltr"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
                 android:gravity="center"
+                android:layoutDirection="ltr"
                 android:orientation="horizontal">
 
                 <ImageButton
-                    android:id="@+id/muteBtn"
-                    style="?buttonBarButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    app:srcCompat="@drawable/ic_volume_up_white_24dp"
-                    app:tint="@color/tint_normal" />
-
-                <ImageButton
-                    android:id="@+id/cycleAudioBtn"
-                    style="?buttonBarButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    app:srcCompat="@drawable/ic_audiotrack_black_24dp"
-                    app:tint="@color/tint_normal" />
-
-                <ImageButton
-                    android:id="@+id/cycleSubsBtn"
-                    style="?buttonBarButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    app:srcCompat="@drawable/ic_subtitles_black_24dp"
+                    android:id="@+id/rewindBtn"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/circle_button_bg"
+                    android:padding="6dp"
+                    android:scaleType="centerInside"
+                    app:srcCompat="@drawable/ic_replay_10_white_24dp"
                     app:tint="@color/tint_normal" />
 
                 <ImageButton
                     android:id="@+id/playBtn"
-                    style="?buttonBarButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textColor="@android:color/white"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:layout_marginHorizontal="24dp"
+                    android:background="@drawable/circle_button_bg"
+                    android:padding="6dp"
+                    android:scaleType="centerInside"
                     app:tint="@color/tint_normal"
                     tools:src="@drawable/ic_play_arrow_black_24dp" />
 
-                <Button
-                    android:id="@+id/cycleDecoderBtn"
-                    style="?buttonBarButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textColor="@android:color/white"
-                    tools:text="HW+" />
-
-                <Button
-                    android:id="@+id/cycleSpeedBtn"
-                    style="?buttonBarButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textColor="@android:color/white"
-                    tools:text="1.00X" />
-
                 <ImageButton
-                    android:id="@+id/videoSettingsBtn"
-                    style="?buttonBarButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    app:srcCompat="@drawable/ic_tune_white_24dp"
+                    android:id="@+id/forwardBtn"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/circle_button_bg"
+                    android:padding="6dp"
+                    android:scaleType="centerInside"
+                    app:srcCompat="@drawable/ic_forward_10_white_24dp"
                     app:tint="@color/tint_normal" />
 
             </LinearLayout>
+        </LinearLayout>
+
+        <!-- Top-center Seek / Speed Pill Popup -->
+        <LinearLayout
+            android:id="@+id/topPopupContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentTop="true"
+            android:layout_centerHorizontal="true"
+            android:layout_marginTop="36dp"
+            android:background="@drawable/top_popup_bg"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="8dp"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <ImageView
+                android:id="@+id/topPopupIcon"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                app:srcCompat="@drawable/ic_forward_10_white_24dp"
+                app:tint="@android:color/white" />
+
+            <TextView
+                android:id="@+id/topPopupText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:textColor="@android:color/white"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                tools:text="+5.0s" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/statsTextView"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_below="@id/topLeftControls"
             android:layout_alignParentStart="true"
-            android:layout_alignParentTop="true"
             android:layout_marginStart="16dp"
+            android:layout_marginTop="8dp"
             android:shadowColor="#000000"
             android:shadowDx="1"
             android:shadowDy="1"
@@ -196,66 +362,20 @@
 
         <TextView
             android:id="@+id/gestureTextView"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:shadowColor="#000000"
-            android:shadowDx="0"
-            android:shadowDy="0"
-            android:shadowRadius="4"
-            android:textAlignment="center"
-            android:textColor="#ffffff"
-            android:textSize="36sp"
-            android:textStyle="bold"
-            android:visibility="gone"
-            tools:text="[gesture]" />
-
-        <LinearLayout
-            android:id="@+id/top_controls"
-            style="?buttonBarStyle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_alignParentTop="true"
-            android:layout_alignParentEnd="true"
-            android:alpha="0.5"
-            android:orientation="horizontal">
+            android:layout_centerInParent="true"
+            android:background="@drawable/top_popup_bg"
+            android:gravity="center"
+            android:paddingHorizontal="18dp"
+            android:paddingVertical="10dp"
+            android:textAlignment="center"
+            android:textColor="#ffffff"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            tools:text="50%" />
 
-            <ImageButton
-                android:id="@+id/topLockBtn"
-                style="?buttonBarButtonStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minWidth="40dp"
-                android:minHeight="40dp"
-                android:padding="4dp"
-                app:srcCompat="@drawable/ic_lock_24dp"
-                app:tint="@color/tint_normal" />
-
-            <ImageButton
-                android:id="@+id/topPiPBtn"
-                style="?buttonBarButtonStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minWidth="40dp"
-                android:minHeight="40dp"
-                android:padding="4dp"
-                app:srcCompat="@drawable/ic_picture_in_picture_24dp"
-                app:tint="@color/tint_normal" />
-
-            <ImageButton
-                android:id="@+id/topOrientationBtn"
-                style="?buttonBarButtonStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minWidth="40dp"
-                android:minHeight="40dp"
-                android:padding="4dp"
-                app:srcCompat="@drawable/ic_rotate_90_degrees_ccw_white_24dp"
-                app:tint="@color/tint_normal" />
-
-        </LinearLayout>
-
-        <!-- mismatching width/height so that the button appears exactly square?! -->
         <ImageButton
             android:id="@+id/unlockBtn"
             android:layout_width="48dp"
