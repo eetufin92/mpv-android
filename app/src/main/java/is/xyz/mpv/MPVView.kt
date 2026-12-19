@@ -22,8 +22,20 @@ internal class MPVView(context: Context, attrs: AttributeSet) : BaseMPVView(cont
         // apply phone-optimized defaults
         MPVLib.setOptionString("profile", "fast")
 
+        val useGpuNext = sharedPreferences.getBoolean("gpu_next", false)
+        // Brighter, natural HDR tone-mapping defaults (lower target-peak boosts HDR->SDR midtones)
+        val hdrToneMapping = sharedPreferences.getString("hdr_tone_mapping", "spline") ?: "spline"
+        val hdrTargetPeak = sharedPreferences.getInt("hdr_target_peak", 100).coerceIn(50, 400)
+        MPVLib.setOptionString("tone-mapping", hdrToneMapping)
+        MPVLib.setOptionString("target-peak", hdrTargetPeak.toString())
+        if (useGpuNext) {
+            MPVLib.setOptionString("gamut-mapping-mode", "perceptual")
+            MPVLib.setOptionString("hdr-compute-peak", "yes")
+            MPVLib.setOptionString("allow-delayed-peak-detect", "yes")
+        }
+
         // vo
-        setVo(if (sharedPreferences.getBoolean("gpu_next", false))
+        setVo(if (useGpuNext)
             "gpu-next"
         else
             "gpu")
