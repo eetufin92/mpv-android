@@ -250,7 +250,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                         }
                     }
                     true
-                } else if (viewScale > ZOOM_ACTIVE_THRESHOLD) {
+                } else if (viewScale > ZOOM_ACTIVE_THRESHOLD || viewScale < (1.0f / ZOOM_ACTIVE_THRESHOLD)) {
                     handleZoomedSingleFingerTouch(e)
                 } else {
                     gestures.onTouchEvent(e)
@@ -303,8 +303,8 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         val clampedScale = scale.coerceIn(MIN_VIDEO_SCALE, MAX_VIDEO_SCALE)
         val vw = binding.root.width.toFloat()
         val vh = binding.root.height.toFloat()
-        val maxTx = if (vw > 0f) max(0f, vw * (clampedScale - 1f) / 2f) else 0f
-        val maxTy = if (vh > 0f) max(0f, vh * (clampedScale - 1f) / 2f) else 0f
+        val maxTx = if (vw > 0f) (vw * clampedScale + vw) / 2f else 0f
+        val maxTy = if (vh > 0f) (vh * clampedScale + vh) / 2f else 0f
 
         viewScale = clampedScale
         viewTranslationX = tx.coerceIn(-maxTx, maxTx)
@@ -2452,7 +2452,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         // precision used by seekbar (1/s)
         private const val SEEK_BAR_PRECISION = 2
         // View-level pinch/pan/zoom bounds
-        private const val MIN_VIDEO_SCALE = 0.5f
+        private const val MIN_VIDEO_SCALE = 0.1f
         private const val MAX_VIDEO_SCALE = 10.0f
         private const val ZOOM_ACTIVE_THRESHOLD = 1.01f
     }
