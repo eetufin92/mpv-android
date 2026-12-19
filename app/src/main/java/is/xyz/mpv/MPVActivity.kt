@@ -55,9 +55,10 @@ import androidx.media.AudioFocusRequestCompat
 import androidx.media.AudioManagerCompat
 import java.io.File
 import java.lang.IllegalArgumentException
-import kotlin.math.ln
-import kotlin.math.pow
+import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 typealias ActivityResultCallback = (Int, Intent?) -> Unit
 typealias StateRestoreCallback = () -> Unit
@@ -99,8 +100,13 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
             if (!fromUser)
                 return
-            player.timePos = progress.toDouble() / SEEK_BAR_PRECISION
-            // Note: don't call updatePlaybackPos() here either
+            val targetSec = progress.toDouble() / SEEK_BAR_PRECISION
+            if (smoothSeekGesture) {
+                player.timePos = targetSec
+            } else {
+                MPVLib.command(arrayOf("seek", "$targetSec", "absolute+keyframes"))
+            }
+            updatePlaybackPos(targetSec.roundToInt())
         }
 
         override fun onStartTrackingTouch(seekBar: SeekBar) {
@@ -108,6 +114,8 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         }
 
         override fun onStopTrackingTouch(seekBar: SeekBar) {
+            val targetSec = seekBar.progress.toDouble() / SEEK_BAR_PRECISION
+            player.timePos = targetSec
             userIsOperatingSeekbar = false
             showControls() // re-trigger display timeout
         }
@@ -214,24 +222,36 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             playbackSeekbar.setOnSeekBarChangeListener(seekBarChangeListener)
         }
 
-        player.setOnTouchListener { _, e ->
+        binding.root.setOnTouchListener { _, e ->
             if (lockedUI) {
                 false
             } else {
                 scaleGestureDetector.onTouchEvent(e)
                 val now = SystemClock.uptimeMillis()
+                val inPinchCooldown = (now - lastScaleEndTime) <= 300
 
-                if (e.pointerCount >= 2) {
-                    // Two-finger pan handling
-                    // Handled inside onScale for simultaneous zoom/pan
+                if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                    singleFingerPanArmed = false
+                    isSingleFingerPanning = false
+                    if (isDoubleSpeedActive) {
+                        onPropertyChange(PropertyChange.DoubleSpeed, 0f)
+                    }
                 }
 
-                val gesturesHandled = if (!scaleGestureDetector.isInProgress && (now - lastScaleEndTime) > 300) {
-                    gestures.onTouchEvent(e)
+                if (scaleGestureDetector.isInProgress || e.pointerCount >= 2 || inPinchCooldown) {
+                    if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        singleFingerPanArmed = false
+                        isSingleFingerPanning = false
+                        if (isDoubleSpeedActive) {
+                            onPropertyChange(PropertyChange.DoubleSpeed, 0f)
+                        }
+                    }
+                    true
+                } else if (viewScale > ZOOM_ACTIVE_THRESHOLD) {
+                    handleZoomedSingleFingerTouch(e)
                 } else {
-                    false
+                    gestures.onTouchEvent(e)
                 }
-                scaleGestureDetector.isInProgress || gesturesHandled
             }
         }
 
@@ -262,45 +282,99 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
     private var speedBeforeDoubleSpeed = 1.0
     private var isDoubleSpeedActive = false
 
-    @Volatile
-    private var zoomPanUpdatePending = false
-    private var currentGestureZoom = 0.0
-    private var currentGesturePanX = 0.0
-    private var currentGesturePanY = 0.0
+    private var viewScale = 1.0f
+    private var viewTranslationX = 0.0f
+    private var viewTranslationY = 0.0f
+    private var prevFocusX = 0.0f
+    private var prevFocusY = 0.0f
 
-    private var startZoom = 0.0
-    private var startPanX = 0.0
-    private var startPanY = 0.0
-    private var startFocusX = 0.0
-    private var startFocusY = 0.0
-    private var initialSpan = 1.0f
-    private var wasPausedBeforeZoom = false
+    private var singleFingerPanArmed = false
+    private var isSingleFingerPanning = false
+    private var panDownX = 0.0f
+    private var panDownY = 0.0f
+    private var panLastX = 0.0f
+    private var panLastY = 0.0f
+    private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop.toFloat() }
 
-    private val zoomPanThread = HandlerThread("ZoomPanThread").apply { start() }
-    private val zoomPanBackgroundHandler = Handler(zoomPanThread.looper)
+    private fun applyVideoTransform(scale: Float, tx: Float, ty: Float) {
+        val clampedScale = scale.coerceIn(MIN_VIDEO_SCALE, MAX_VIDEO_SCALE)
+        val vw = binding.root.width.toFloat()
+        val vh = binding.root.height.toFloat()
+        val maxTx = if (vw > 0f) max(0f, vw * (clampedScale - 1f) / 2f) else 0f
+        val maxTy = if (vh > 0f) max(0f, vh * (clampedScale - 1f) / 2f) else 0f
 
-    private val zoomPanFrameCallback = object : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
-            val z = currentGestureZoom
-            val x = currentGesturePanX
-            val y = currentGesturePanY
-            zoomPanBackgroundHandler.removeCallbacksAndMessages(null)
-            zoomPanBackgroundHandler.post {
-                player.videoZoom = z
-                player.videoPanX = x
-                player.videoPanY = y
-            }
-            zoomPanUpdatePending = false
-        }
+        viewScale = clampedScale
+        viewTranslationX = tx.coerceIn(-maxTx, maxTx)
+        viewTranslationY = ty.coerceIn(-maxTy, maxTy)
+
+        player.scaleX = viewScale
+        player.scaleY = viewScale
+        player.translationX = viewTranslationX
+        player.translationY = viewTranslationY
     }
 
-    private fun pushZoomPanUpdate() {
-        if (!zoomPanUpdatePending) {
-            zoomPanUpdatePending = true
-            eventUiHandler.post {
-                Choreographer.getInstance().postFrameCallback(zoomPanFrameCallback)
+    private fun resetVideoTransform() {
+        applyVideoTransform(1.0f, 0.0f, 0.0f)
+    }
+
+    private fun handleZoomedSingleFingerTouch(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                singleFingerPanArmed = true
+                isSingleFingerPanning = false
+                panDownX = e.x
+                panDownY = e.y
+                panLastX = e.x
+                panLastY = e.y
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!singleFingerPanArmed) return false
+                if (!isSingleFingerPanning) {
+                    val dist = sqrt((e.x - panDownX) * (e.x - panDownX) + (e.y - panDownY) * (e.y - panDownY))
+                    if (dist > touchSlop) {
+                        isSingleFingerPanning = true
+                        mightWantToToggleControls = false
+                        if (isDoubleSpeedActive) {
+                            onPropertyChange(PropertyChange.DoubleSpeed, 0f)
+                        }
+                        panLastX = e.x
+                        panLastY = e.y
+                    } else if ((e.eventTime - e.downTime) > 500L) {
+                        mightWantToToggleControls = false
+                        onPropertyChange(PropertyChange.DoubleSpeed, 1f)
+                    }
+                }
+                if (isSingleFingerPanning) {
+                    val dx = e.x - panLastX
+                    val dy = e.y - panLastY
+                    applyVideoTransform(viewScale, viewTranslationX + dx, viewTranslationY + dy)
+                    panLastX = e.x
+                    panLastY = e.y
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                val wasPanning = isSingleFingerPanning
+                val wasSpeedBoost = isDoubleSpeedActive
+                singleFingerPanArmed = false
+                isSingleFingerPanning = false
+                if (wasSpeedBoost) {
+                    onPropertyChange(PropertyChange.DoubleSpeed, 0f)
+                }
+                // Return false on a stationary short tap so dispatchTouchEvent toggles controls
+                return wasPanning || wasSpeedBoost
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                singleFingerPanArmed = false
+                isSingleFingerPanning = false
+                if (isDoubleSpeedActive) {
+                    onPropertyChange(PropertyChange.DoubleSpeed, 0f)
+                }
+                return true
             }
         }
+        return false
     }
 
     private var playbackHasStarted = false
@@ -329,65 +403,51 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         scaleGestureDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
                 gestures.reset()
-                
-                // Capture the state at the exact moment the second finger touches
-                startZoom = player.videoZoom ?: 0.0
-                startPanX = player.videoPanX ?: 0.0
-                startPanY = player.videoPanY ?: 0.0
-                
-                val vw = binding.player.width.toFloat()
-                val vh = binding.player.height.toFloat()
-                if (vw <= 0 || vh <= 0) return false
-                
-                // Convert screen focus point to relative window coordinates (-0.5 to 0.5)
-                startFocusX = (detector.focusX - vw / 2.0) / vw
-                startFocusY = (detector.focusY - vh / 2.0) / vh
-                initialSpan = detector.currentSpan
-                
-                currentGestureZoom = startZoom
-                currentGesturePanX = startPanX
-                currentGesturePanY = startPanY
+                singleFingerPanArmed = false
+                isSingleFingerPanning = false
+                mightWantToToggleControls = false
+                if (isDoubleSpeedActive) {
+                    onPropertyChange(PropertyChange.DoubleSpeed, 0f)
+                }
 
-                wasPausedBeforeZoom = player.paused ?: true
-                player.paused = true
-                
+                val vw = binding.root.width.toFloat()
+                val vh = binding.root.height.toFloat()
+                if (vw <= 0f || vh <= 0f) return false
+
+                prevFocusX = detector.focusX
+                prevFocusY = detector.focusY
                 return true
             }
 
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                if (initialSpan <= 0) return true
-                
-                // 1. Calculate total scale since the beginning of this gesture
-                val currentScale = detector.currentSpan / initialSpan
-                
-                val vw = binding.player.width.toFloat()
-                val vh = binding.player.height.toFloat()
-                if (vw <= 0 || vh <= 0) return true
+                val vw = binding.root.width.toFloat()
+                val vh = binding.root.height.toFloat()
+                if (vw <= 0f || vh <= 0f) return true
 
-                // 2. Current focus point in relative coordinates
-                val rx = (detector.focusX - vw / 2.0) / vw
-                val ry = (detector.focusY - vh / 2.0) / vh
+                val cx = vw / 2f
+                val cy = vh / 2f
+                val oldScale = viewScale
+                val newScale = (oldScale * detector.scaleFactor).coerceIn(MIN_VIDEO_SCALE, MAX_VIDEO_SCALE)
+                val k = newScale / oldScale
 
-                // 3. New Zoom level (logarithmic)
-                currentGestureZoom = startZoom + ln(currentScale.toDouble()) / ln(2.0)
+                val fx = detector.focusX
+                val fy = detector.focusY
+                val newTx = (fx - cx) - k * (prevFocusX - cx - viewTranslationX)
+                val newTy = (fy - cy) - k * (prevFocusY - cy - viewTranslationY)
 
-                // 4. Anchor Math: Keep the content that was at startFocusX/Y 
-                // under the current rx/ry while accounting for the new scale.
-                currentGesturePanX = rx.toDouble() - (startFocusX - startPanX) * currentScale
-                currentGesturePanY = ry.toDouble() - (startFocusY - startPanY) * currentScale
-
-                pushZoomPanUpdate()
+                applyVideoTransform(newScale, newTx, newTy)
+                prevFocusX = fx
+                prevFocusY = fy
                 return true
             }
 
             override fun onScaleEnd(detector: ScaleGestureDetector) {
                 lastScaleEndTime = SystemClock.uptimeMillis()
-                if (!wasPausedBeforeZoom) {
-                    player.paused = false
-                }
                 super.onScaleEnd(detector)
             }
-        })
+        }).apply {
+            isQuickScaleEnabled = false
+        }
 
         // set up initial UI state
         readSettings()
@@ -1116,12 +1176,17 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             }
             rightMargin = leftMargin
         }
+        // Re-clamp zoom/pan after layout settles on orientation/bounds change
+        binding.root.post {
+            applyVideoTransform(viewScale, viewTranslationX, viewTranslationY)
+        }
     }
 
     private fun onPiPModeChangedImpl(state: Boolean) {
         Log.v(TAG, "onPiPModeChanged($state)")
         if (state) {
             lockedUI = true
+            resetVideoTransform()
             hideControls()
             return
         }
@@ -2200,10 +2265,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             }
 
             // Reset zoom/pan on new file
-            currentGestureZoom = 0.0
-            currentGesturePanX = 0.0
-            currentGesturePanY = 0.0
-            eventUiHandler.post { pushZoomPanUpdate() }
+            eventUiHandler.post { resetVideoTransform() }
 
             playbackHasStarted = true
         }
@@ -2215,6 +2277,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
     // Gesture handler
 
     private var initialSeek = 0f
+    private var lastSeekPosExact = -1f
     private var initialBright = 0f
     private var initialVolume = 0
     private var maxVolume = 0
@@ -2236,6 +2299,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 mightWantToToggleControls = false
 
                 initialSeek = (psc.position / 1000f)
+                lastSeekPosExact = -1f
                 initialBright = Utils.getScreenBrightness(this) ?: 0.5f
                 with (audioManager!!) {
                     initialVolume = getStreamVolume(STREAM_TYPE)
@@ -2264,12 +2328,13 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 }
 
                 val newPosExact = (initialSeek + diff).coerceIn(0f, duration)
+                lastSeekPosExact = newPosExact
                 val newPos = newPosExact.roundToInt()
                 val newDiff = (newPosExact - initialSeek).roundToInt()
                 if (smoothSeekGesture) {
                     player.timePos = newPosExact.toDouble() // (exact seek)
                 } else {
-                    // seek faster than assigning to timePos but less precise
+                    // seek faster than assigning to timePos, then refine on Finalize
                     MPVLib.command(arrayOf("seek", "$newPosExact", "absolute+keyframes"))
                 }
                 // Note: don't call updatePlaybackPos() here because mpv will seek a timestamp
@@ -2297,6 +2362,10 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 gestureTextView.text = getString(R.string.ui_brightness, (newBright * 100).roundToInt())
             }
             PropertyChange.Finalize -> {
+                if (!smoothSeekGesture && lastSeekPosExact >= 0f) {
+                    player.timePos = lastSeekPosExact.toDouble()
+                    lastSeekPosExact = -1f
+                }
                 if (pausedForSeek == 1)
                     player.paused = false
                 gestureTextView.visibility = View.GONE
@@ -2359,5 +2428,9 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         private const val STREAM_TYPE = AudioManager.STREAM_MUSIC
         // precision used by seekbar (1/s)
         private const val SEEK_BAR_PRECISION = 2
+        // View-level pinch/pan/zoom bounds
+        private const val MIN_VIDEO_SCALE = 0.5f
+        private const val MAX_VIDEO_SCALE = 10.0f
+        private const val ZOOM_ACTIVE_THRESHOLD = 1.01f
     }
 }

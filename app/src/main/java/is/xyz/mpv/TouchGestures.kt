@@ -49,6 +49,9 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
     private var initialPos = PointF()
     // last non-throttled processed position
     private var lastPos = PointF()
+    // incremental horizontal seek accumulator
+    private var lastSeekX = 0f
+    private var accumulatedSeekSec = 0f
 
     val width: Float get() = _width
     val height: Float get() = _height
@@ -90,8 +93,8 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
         // maximum duration between taps (ms) for a double tap to count
         private const val TAP_DURATION = 300L
 
-        // full sweep from left side to right side is 2:30
-        private const val CONTROL_SEEK_MAX = 150f
+        // full sweep from left side to right side at normal precision is 60s
+        private const val CONTROL_SEEK_MAX = 60f
 
         // same as below, we rescale it inside MPVActivity
         private const val CONTROL_VOLUME_MAX = 1.5f
@@ -138,32 +141,40 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
     }
 
     private fun processMovement(p: PointF): Boolean {
-        // throttle events: only send updates when there's some movement compared to last update
-        // 3 here is arbitrary
-        if (PointF(lastPos.x - p.x, lastPos.y - p.y).length() < trigger / 3)
-            return false
-        lastPos.set(p)
-
         assertFloat(initialPos.x, initialPos.y)
         val dx = p.x - initialPos.x
         val dy = p.y - initialPos.y
-        val dr = if (stateDirection == 0) (dx / width) else (-dy / height)
 
         when (state) {
             State.Up -> {}
             State.Down -> {
+                if (PointF(lastPos.x - p.x, lastPos.y - p.y).length() < trigger / 3)
+                    return false
+                lastPos.set(p)
                 // we might get into one of Control states if user moves enough
                 if (abs(dx) > trigger) {
                     state = State.ControlSeek
                     stateDirection = 0
+                    lastSeekX = p.x
+                    accumulatedSeekSec = 0f
                 }
                 // vertical gestures disabled
                 // send Init so that it has a chance to cache values before we start modifying them
                 if (state != State.Down)
                     sendPropertyChange(PropertyChange.Init, 0f)
             }
-            State.ControlSeek ->
-                sendPropertyChange(PropertyChange.Seek, CONTROL_SEEK_MAX * dr)
+            State.ControlSeek -> {
+                val stepDx = p.x - lastSeekX
+                if (abs(stepDx) < 0.5f)
+                    return true
+                lastSeekX = p.x
+                lastPos.set(p)
+                val minDim = min(width, height).coerceAtLeast(1f)
+                val vertRatio = abs(dy) / minDim
+                val precision = (1f / (1f + 16f * vertRatio * vertRatio)).coerceIn(0.05f, 1f)
+                accumulatedSeekSec += (stepDx / width) * CONTROL_SEEK_MAX * precision
+                sendPropertyChange(PropertyChange.Seek, accumulatedSeekSec)
+            }
             State.ControlVolume -> {}
             State.ControlBright -> {}
         }
@@ -201,7 +212,7 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
         }
         var gestureHandled = false
         val point = PointF(e.x, e.y)
-        when (e.action) {
+        when (e.actionMasked) {
             MotionEvent.ACTION_UP -> {
                 if (state == State.Down && (e.eventTime - e.downTime) > 500) {
                     sendPropertyChange(PropertyChange.DoubleSpeed, 0f)
@@ -212,6 +223,13 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
                 if (state != State.Down)
                     sendPropertyChange(PropertyChange.Finalize, 0f)
                 state = State.Up
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (state == State.Down && (e.eventTime - e.downTime) > 500) {
+                    sendPropertyChange(PropertyChange.DoubleSpeed, 0f)
+                }
+                reset()
+                gestureHandled = false
             }
             MotionEvent.ACTION_DOWN -> {
                 // deadzone on top/bottom
