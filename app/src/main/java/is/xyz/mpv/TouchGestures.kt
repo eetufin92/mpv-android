@@ -226,6 +226,7 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
                 // deadzone on top/bottom
                 if (e.y < height * DEADZONE / 100 || e.y > height * (100 - DEADZONE) / 100)
                     return false
+                lastDownTime = e.eventTime
                 initialPos.set(point)
                 lastPos.set(point)
                 state = State.Down

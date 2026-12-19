@@ -99,6 +99,7 @@ internal class MPVView(context: Context, attrs: AttributeSet) : BaseMPVView(cont
         MPVLib.setOptionString("tls-ca-file", "${this.context.filesDir.path}/cacert.pem")
         MPVLib.setOptionString("input-default-bindings", "yes")
         MPVLib.setOptionString("flatten-editions", "yes")
+        MPVLib.setOptionString("keep-open", "yes")
 
         if (sharedPreferences.getBoolean("disable_auto_subtitles", false))
             MPVLib.setOptionString("sid", "no")

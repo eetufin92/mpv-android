@@ -223,8 +223,9 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             val direction = if (tapIsRight) 1.0 else -1.0
             val duration = psc.duration / 1000.0
             val curPos = player.timePos ?: (psc.position / 1000.0)
+            val maxTarget = if (duration > 0.1) duration - 0.1 else 0.0
             val target = (curPos + direction * finalSeconds).let {
-                if (duration > 0.0) it.coerceIn(0.0, duration) else max(0.0, it)
+                if (duration > 0.0) it.coerceIn(0.0, maxTarget) else max(0.0, it)
             }
             player.timePos = target
             scheduleTopPopupHide(400L)
@@ -2532,13 +2533,9 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 val duration = (psc.duration / 1000f)
                 if (duration == 0f || initialSeek < 0)
                     return
-                if (smoothSeekGesture && pausedForSeek == 0) {
-                    pausedForSeek = if (psc.pause) 2 else 1
-                    if (pausedForSeek == 1)
-                        player.paused = true
-                }
 
-                val newPosExact = (initialSeek + diff).coerceIn(0f, duration)
+                val maxPos = (duration - 0.1f).coerceAtLeast(0f)
+                val newPosExact = (initialSeek + diff).coerceIn(0f, maxPos)
                 lastSeekPosExact = newPosExact
                 val newPos = newPosExact.roundToInt()
                 val newDiff = (newPosExact - initialSeek).roundToInt()
