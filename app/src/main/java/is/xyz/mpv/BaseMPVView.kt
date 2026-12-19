@@ -1,8 +1,10 @@
 package `is`.xyz.mpv
 
 import android.content.Context
+import android.os.Build
 import android.util.AttributeSet
 import android.util.Log
+import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 
@@ -64,6 +66,39 @@ abstract class BaseMPVView(context: Context, attrs: AttributeSet) : SurfaceView(
     }
 
     private var voInUse: String = "gpu"
+    private var requestedSurfaceFps: Float = 0f
+
+    fun updateSurfaceFrameRate(fps: Float) {
+        val normalized = if (fps > 1f && fps < 240f) fps else 0f
+        if (normalized == requestedSurfaceFps)
+            return
+        requestedSurfaceFps = normalized
+        applySurfaceFrameRate(holder.surface, normalized)
+    }
+
+    private fun applySurfaceFrameRate(surface: Surface, fps: Float) {
+        if (!surface.isValid) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val compat = if (fps > 0f)
+                Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
+            else
+                Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
+            try {
+                surface.setFrameRate(fps, compat, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
+            } catch (_: IllegalArgumentException) {
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val compat = if (fps > 0f)
+                Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
+            else
+                Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
+            try {
+                @Suppress("DEPRECATION")
+                surface.setFrameRate(fps, compat)
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+    }
 
     /**
      * Sets the VO to use.
@@ -82,6 +117,8 @@ abstract class BaseMPVView(context: Context, attrs: AttributeSet) : SurfaceView(
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         Log.w(TAG, "attaching surface")
+        if (requestedSurfaceFps > 0f)
+            applySurfaceFrameRate(holder.surface, requestedSurfaceFps)
         MPVLib.attachSurface(holder.surface)
         // This forces mpv to render subs/osd/whatever into our surface even if it would ordinarily not
         MPVLib.setOptionString("force-window", "yes")

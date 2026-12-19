@@ -17,6 +17,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.util.Log
 import android.media.AudioManager
@@ -83,6 +84,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
     private var activityIsForeground = true
     private var didResumeBackgroundPlayback = false
     private var userIsOperatingSeekbar = false
+    private var isFileLoading = true
 
     private var toast: Toast? = null
 
@@ -115,13 +117,13 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             updatePlaybackPos(targetInt)
 
             val nowMs = SystemClock.uptimeMillis()
-            if (nowMs - lastSliderSeekTimeMs >= 50L) {
+            if (nowMs - lastSliderSeekTimeMs >= 250L) {
                 if (smoothSeekGesture) {
                     player.timePos = targetSec
                 } else {
                     MPVLib.command(arrayOf("seek", "$targetSec", "absolute+keyframes"))
                 }
-                lastSliderSeekTimeMs = nowMs
+                lastSliderSeekTimeMs = SystemClock.uptimeMillis()
             }
         }
 
@@ -345,6 +347,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             cycleSpeedBtn.setOnClickListener { pickSpeed() }
             muteBtn.setOnClickListener { toggleMute() }
             videoSettingsBtn.setOnClickListener { openVideoSettings() }
+            mediaInfoBtn.setOnClickListener { openMediaInfo() }
             topLockBtn.setOnClickListener { lockUI() }
             topPiPBtn.setOnClickListener { goIntoPiP() }
             topOrientationBtn.setOnClickListener { cycleOrientation() }
@@ -1817,6 +1820,201 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         }
     }
 
+    private fun openMediaInfo() {
+        val restore = pauseForDialog()
+        val view = layoutInflater.inflate(R.layout.dialog_media_info, null)
+        val container = view.findViewById<LinearLayout>(R.id.mediaInfoContainer)
+
+        fun addSection(title: String, rows: List<Pair<String, String>>) {
+            if (rows.isEmpty()) return
+            val header = TextView(this).apply {
+                text = title
+                setTextColor(0xFF33B5E5.toInt())
+                textSize = 13f
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, if (container.childCount > 0) dp(12) else 0, 0, dp(4))
+            }
+            container.addView(header)
+            for ((label, value) in rows) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(3), 0, dp(3))
+                }
+                val labelView = TextView(this).apply {
+                    text = label
+                    setTextColor(0xFFAAAAAA.toInt())
+                    textSize = 13f
+                    layoutParams = LinearLayout.LayoutParams(dp(118), LinearLayout.LayoutParams.WRAP_CONTENT)
+                }
+                val valueView = TextView(this).apply {
+                    text = value
+                    setTextColor(0xFFFFFFFF.toInt())
+                    textSize = 13f
+                    setTextIsSelectable(true)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                row.addView(labelView)
+                row.addView(valueView)
+                container.addView(row)
+            }
+        }
+
+        val fileRows = mutableListOf<Pair<String, String>>()
+        val title = MPVLib.getPropertyString("media-title")?.takeIf { it.isNotBlank() }
+        val filename = MPVLib.getPropertyString("filename")?.takeIf { it.isNotBlank() }
+        if (title != null) fileRows += "Title" to title
+        if (filename != null && filename != title) fileRows += "Filename" to filename
+        MPVLib.getPropertyString("file-format")?.takeIf { it.isNotBlank() }?.let {
+            fileRows += "Container" to it
+        }
+        MPVLib.getPropertyDouble("file-size")?.takeIf { it > 0.0 }?.let {
+            fileRows += "File Size" to formatBytes(it)
+        }
+        val dur = MPVLib.getPropertyDouble("duration/full") ?: MPVLib.getPropertyDouble("duration")
+        if (dur != null && dur > 0.0) {
+            fileRows += "Duration" to Utils.prettyTime(dur.roundToInt())
+        }
+        addSection("File", fileRows)
+
+        val videoRows = mutableListOf<Pair<String, String>>()
+        val vw = MPVLib.getPropertyInt("video-params/w")
+        val vh = MPVLib.getPropertyInt("video-params/h")
+        val dw = MPVLib.getPropertyInt("dwidth")
+        val dh = MPVLib.getPropertyInt("dheight")
+        if (vw != null && vh != null && vw > 0 && vh > 0) {
+            val resText = if (dw != null && dh != null && dw > 0 && dh > 0 && (dw != vw || dh != vh)) {
+                "${vw}×${vh} (display ${dw}×${dh})"
+            } else {
+                "${vw}×${vh}"
+            }
+            videoRows += "Resolution" to resText
+        }
+        val containerFps = MPVLib.getPropertyDouble("container-fps")?.takeIf { it > 0.0 }
+        val actualFps = MPVLib.getPropertyDouble("estimated-vf-fps")?.takeIf { it > 0.0 }
+        if (containerFps != null || actualFps != null) {
+            val fpsText = buildString {
+                if (containerFps != null) append(String.format(Locale.US, "%.3f fps", containerFps).replace(".000", ""))
+                if (actualFps != null && (containerFps == null || kotlin.math.abs(actualFps - containerFps) > 0.5)) {
+                    if (isNotEmpty()) append(" ")
+                    append(String.format(Locale.US, "(out %.2f fps)", actualFps))
+                }
+            }
+            videoRows += "Frame Rate" to fpsText
+        }
+        MPVLib.getPropertyString("video-codec")?.takeIf { it.isNotBlank() }?.let {
+            videoRows += "Codec" to it
+        }
+        val hwdecCurrent = MPVLib.getPropertyString("hwdec-current")?.takeIf { it.isNotBlank() }
+        if (hwdecCurrent != null) {
+            videoRows += "Decoder" to if (hwdecCurrent == "no") "Software (SW)" else "Hardware ($hwdecCurrent)"
+        }
+        MPVLib.getPropertyDouble("video-bitrate")?.takeIf { it > 0.0 }?.let {
+            videoRows += "Bitrate" to formatBitrate(it)
+        }
+        val pixFmt = MPVLib.getPropertyString("video-params/pixelformat")?.takeIf { it.isNotBlank() }
+        val hwPixFmt = MPVLib.getPropertyString("video-params/hw-pixelformat")?.takeIf { it.isNotBlank() }
+        if (pixFmt != null) {
+            videoRows += "Pixel Format" to if (hwPixFmt != null) "$pixFmt ($hwPixFmt)" else pixFmt
+        }
+        val colorParts = listOfNotNull(
+            MPVLib.getPropertyString("video-params/primaries")?.takeIf { it.isNotBlank() },
+            MPVLib.getPropertyString("video-params/gamma")?.takeIf { it.isNotBlank() },
+            MPVLib.getPropertyString("video-params/colormatrix")?.takeIf { it.isNotBlank() },
+            MPVLib.getPropertyString("video-params/colorlevels")?.takeIf { it.isNotBlank() }
+        )
+        if (colorParts.isNotEmpty()) {
+            videoRows += "Color" to colorParts.joinToString(" / ")
+        }
+        val sigPeak = MPVLib.getPropertyDouble("video-params/sig-peak")?.takeIf { it > 1.01 }
+        val maxCll = MPVLib.getPropertyInt("video-params/max-cll")?.takeIf { it > 0 }
+        val maxFall = MPVLib.getPropertyInt("video-params/max-fall")?.takeIf { it > 0 }
+        if (sigPeak != null || maxCll != null) {
+            val hdrParts = mutableListOf<String>()
+            if (sigPeak != null) hdrParts += String.format(Locale.US, "Peak %.0f nits", sigPeak * 203.0)
+            if (maxCll != null) hdrParts += "MaxCLL ${maxCll}"
+            if (maxFall != null) hdrParts += "MaxFALL ${maxFall}"
+            videoRows += "HDR" to hdrParts.joinToString(", ")
+        }
+        MPVLib.getPropertyInt("video-params/rotate")?.takeIf { it != 0 }?.let {
+            videoRows += "Rotation" to "${it}°"
+        }
+        addSection("Video", videoRows)
+
+        val audioRows = mutableListOf<Pair<String, String>>()
+        MPVLib.getPropertyString("audio-codec")?.takeIf { it.isNotBlank() }?.let {
+            audioRows += "Codec" to it
+        }
+        val channels = MPVLib.getPropertyString("audio-params/channels")?.takeIf { it.isNotBlank() }
+            ?: MPVLib.getPropertyInt("audio-params/channel-count")?.let { "${it}ch" }
+        val sampleRate = MPVLib.getPropertyInt("audio-params/samplerate")?.takeIf { it > 0 }
+        if (channels != null || sampleRate != null) {
+            val audioFmt = listOfNotNull(
+                channels,
+                sampleRate?.let { String.format(Locale.US, "%.1f kHz", it / 1000.0) }
+            ).joinToString(" @ ")
+            audioRows += "Format" to audioFmt
+        }
+        MPVLib.getPropertyDouble("audio-bitrate")?.takeIf { it > 0.0 }?.let {
+            audioRows += "Bitrate" to formatBitrate(it)
+        }
+        addSection("Audio", audioRows)
+
+        val playRows = mutableListOf<Pair<String, String>>()
+        val pos = MPVLib.getPropertyDouble("time-pos/full") ?: MPVLib.getPropertyDouble("time-pos")
+        if (pos != null && dur != null && dur > 0.0) {
+            playRows += "Position" to "${Utils.prettyTime(pos.roundToInt())} / ${Utils.prettyTime(dur.roundToInt())}"
+        }
+        val speed = player.playbackSpeed ?: 1.0
+        playRows += "Speed" to String.format(Locale.US, "%.2fx", speed).replace(".00x", "x")
+        val cacheDur = MPVLib.getPropertyDouble("demuxer-cache-duration")?.takeIf { it >= 0.0 }
+        val cacheBytes = MPVLib.getPropertyString("demuxer-cache-state/fw-bytes")?.toDoubleOrNull()?.takeIf { it > 0.0 }
+        if (cacheDur != null || cacheBytes != null) {
+            val cStr = buildString {
+                if (cacheDur != null) append(String.format(Locale.US, "%.1fs", cacheDur))
+                if (cacheBytes != null) {
+                    if (isNotEmpty()) append(" ")
+                    append("(${formatBytes(cacheBytes)})")
+                }
+            }
+            playRows += "Cache" to cStr
+        }
+        val dropped = MPVLib.getPropertyInt("frame-drop-count") ?: 0
+        val decDropped = MPVLib.getPropertyInt("decoder-frame-drop-count") ?: 0
+        if (dropped > 0 || decDropped > 0) {
+            playRows += "Dropped" to "$dropped VO / $decDropped decoder"
+        }
+        addSection("Playback", playRows)
+
+        val dialog = with(AlertDialog.Builder(this, R.style.ModernOverlayDialog)) {
+            setView(view)
+            setOnDismissListener { restore() }
+            create()
+        }
+        dialog.show()
+        val width = (resources.displayMetrics.widthPixels * 0.72).toInt()
+        dialog.window?.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
+        dialog.findViewById<View>(R.id.dismissBtn)?.setOnClickListener { dialog.dismiss() }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
+
+    private fun formatBytes(bytes: Double): String {
+        return when {
+            bytes >= 1024.0 * 1024.0 * 1024.0 -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+            bytes >= 1024.0 * 1024.0 -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+            bytes >= 1024.0 -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+            else -> String.format(Locale.US, "%.0f B", bytes)
+        }
+    }
+
+    private fun formatBitrate(bps: Double): String {
+        return when {
+            bps >= 1_000_000.0 -> String.format(Locale.US, "%.2f Mbps", bps / 1_000_000.0)
+            bps >= 1_000.0 -> String.format(Locale.US, "%.0f kbps", bps / 1_000.0)
+            else -> String.format(Locale.US, "%.0f bps", bps)
+        }
+    }
+
     private fun pickSpeed() {
         val restore = pauseForDialog()
         val speeds = arrayOf(0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0, 8.0)
@@ -2381,6 +2579,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         if (!activityIsForeground) return
         when (property) {
             "pause" -> updatePlaybackStatus(value)
+            "paused-for-cache" -> updateLoadingIndicator()
             "mute" -> { // indirectly from updateAudioPresence()
                 updateAudioUI()
             }
@@ -2403,6 +2602,9 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 updateOrientation()
                 updatePiPParams()
             }
+            "container-fps" -> {
+                player.updateSurfaceFrameRate(value.toFloat())
+            }
         }
     }
 
@@ -2415,9 +2617,35 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
             updateMetadataDisplay()
     }
 
+    private fun updateLoadingIndicator() {
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        val show = !inPip && (isFileLoading || psc.cachePause) && binding.gestureTextView.visibility != View.VISIBLE
+        binding.loadingProgressBar.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
     private fun eventUi(eventId: Int) {
         if (!activityIsForeground) return
-        // empty
+        when (eventId) {
+            MpvEvent.MPV_EVENT_START_FILE -> {
+                isFileLoading = true
+                updateLoadingIndicator()
+            }
+            MpvEvent.MPV_EVENT_FILE_LOADED -> {
+                if (player.paused == true && player.vid == -1) {
+                    isFileLoading = false
+                    updateLoadingIndicator()
+                }
+            }
+            MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
+                isFileLoading = false
+                updateLoadingIndicator()
+            }
+            MpvEvent.MPV_EVENT_END_FILE -> {
+                isFileLoading = false
+                player.updateSurfaceFrameRate(0f)
+                updateLoadingIndicator()
+            }
+        }
     }
 
     override fun eventProperty(property: String) {
@@ -2557,6 +2785,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 fadeHandler.removeCallbacks(fadeRunnable3)
                 gestureTextView.visibility = View.VISIBLE
                 gestureTextView.text = ""
+                updateLoadingIndicator()
             }
             PropertyChange.Seek -> {
                 // disable seeking when duration is unknown
@@ -2571,9 +2800,9 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 val newDiff = (newPosExact - initialSeek).roundToInt()
                 if (smoothSeekGesture) {
                     val nowMs = SystemClock.uptimeMillis()
-                    if (nowMs - lastSmoothSeekTimeMs >= 45L) {
+                    if (nowMs - lastSmoothSeekTimeMs >= 300L) {
                         player.timePos = newPosExact.toDouble()
-                        lastSmoothSeekTimeMs = nowMs
+                        lastSmoothSeekTimeMs = SystemClock.uptimeMillis()
                     }
                 } else {
                     // seek faster than assigning to timePos, then refine on Finalize
@@ -2610,6 +2839,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
                 if (pausedForSeek == 1)
                     player.paused = false
                 gestureTextView.visibility = View.GONE
+                updateLoadingIndicator()
             }
 
             /* Tap gestures */
