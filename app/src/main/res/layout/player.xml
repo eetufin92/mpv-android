@@ -44,7 +44,7 @@
                 android:id="@+id/speedControlContainer"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
+                android:layout_marginStart="20dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_horizontal"
@@ -112,7 +112,7 @@
                 android:id="@+id/topPiPBtn"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="16dp"
                 android:background="@drawable/circle_button_bg"
                 android:padding="8dp"
                 android:scaleType="centerInside"
@@ -123,7 +123,7 @@
                 android:id="@+id/topOrientationBtn"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="16dp"
                 android:background="@drawable/circle_button_bg"
                 android:padding="8dp"
                 android:scaleType="centerInside"
@@ -134,7 +134,7 @@
                 android:id="@+id/cycleSubsBtn"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="16dp"
                 android:background="@drawable/circle_button_bg"
                 android:padding="8dp"
                 android:scaleType="centerInside"
@@ -145,7 +145,7 @@
                 android:id="@+id/videoSettingsBtn"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="16dp"
                 android:background="@drawable/circle_button_bg"
                 android:padding="8dp"
                 android:scaleType="centerInside"
@@ -165,6 +165,25 @@
                 app:tint="@color/tint_normal" />
         </LinearLayout>
 
+        <!-- Floating Seekbar Scrub Time Preview -->
+        <TextView
+            android:id="@+id/seekPreviewTxt"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_above="@id/controls"
+            android:layout_centerHorizontal="true"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/seek_preview_bg"
+            android:elevation="8dp"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="8dp"
+            android:textColor="#333300"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            tools:text="01:23 / 24:10"
+            tools:visibility="visible" />
+
         <!-- Bottom Controls -->
         <LinearLayout
             android:id="@+id/controls"
@@ -175,7 +194,7 @@
             android:layout_centerHorizontal="true"
             android:layout_marginLeft="16dp"
             android:layout_marginRight="16dp"
-            android:layout_marginBottom="24dp"
+            android:layout_marginBottom="32dp"
             android:orientation="vertical">
 
             <LinearLayout
@@ -234,9 +253,9 @@
                     android:id="@+id/playbackPositionTxt"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/top_popup_bg"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="3dp"
+                    android:background="@drawable/time_badge_bg"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="2dp"
                     android:textColor="@android:color/white"
                     android:textSize="12sp"
                     android:textStyle="bold"
@@ -250,15 +269,17 @@
                     android:layout_weight="100"
                     android:minHeight="28dp"
                     android:paddingHorizontal="8dp"
-                    android:progressBackgroundTint="@color/tint_seekbar_bg" />
+                    android:progressDrawable="@drawable/seekbar_progress"
+                    android:splitTrack="false"
+                    android:thumb="@drawable/seekbar_thumb" />
 
                 <TextView
                     android:id="@+id/playbackDurationTxt"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/top_popup_bg"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="3dp"
+                    android:background="@drawable/time_badge_bg"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="2dp"
                     android:textColor="@android:color/white"
                     android:textSize="12sp"
                     android:textStyle="bold"
@@ -291,7 +312,7 @@
                     android:layout_height="64dp"
                     android:layout_marginHorizontal="24dp"
                     android:background="@drawable/circle_button_bg"
-                    android:padding="6dp"
+                    android:padding="4dp"
                     android:scaleType="centerInside"
                     app:tint="@color/tint_normal"
                     tools:src="@drawable/ic_play_arrow_black_24dp" />

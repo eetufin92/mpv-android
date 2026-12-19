@@ -100,27 +100,50 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
     // convenience alias
     private val player get() = binding.player
 
+    private var wasPlayingBeforeSliderScrub = false
+    private var lastSliderSeekTimeMs = 0L
+
     private val seekBarChangeListener = object : SeekBar.OnSeekBarChangeListener {
         override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
             if (!fromUser)
                 return
             val targetSec = progress.toDouble() / SEEK_BAR_PRECISION
-            if (smoothSeekGesture) {
-                player.timePos = targetSec
-            } else {
-                MPVLib.command(arrayOf("seek", "$targetSec", "absolute+keyframes"))
+            val targetInt = targetSec.roundToInt()
+            binding.seekPreviewTxt.text = "${Utils.prettyTime(targetInt)} / ${Utils.prettyTime(psc.durationSec)}"
+            updatePlaybackPos(targetInt)
+
+            val nowMs = SystemClock.uptimeMillis()
+            if (nowMs - lastSliderSeekTimeMs >= 50L) {
+                if (smoothSeekGesture) {
+                    player.timePos = targetSec
+                } else {
+                    MPVLib.command(arrayOf("seek", "$targetSec", "absolute+keyframes"))
+                }
+                lastSliderSeekTimeMs = nowMs
             }
-            updatePlaybackPos(targetSec.roundToInt())
         }
 
         override fun onStartTrackingTouch(seekBar: SeekBar) {
             userIsOperatingSeekbar = true
+            wasPlayingBeforeSliderScrub = !(player.paused ?: true)
+            if (wasPlayingBeforeSliderScrub) {
+                player.paused = true
+            }
+            lastSliderSeekTimeMs = 0L
+            val curSec = (seekBar.progress.toDouble() / SEEK_BAR_PRECISION).roundToInt()
+            binding.seekPreviewTxt.text = "${Utils.prettyTime(curSec)} / ${Utils.prettyTime(psc.durationSec)}"
+            binding.seekPreviewTxt.visibility = View.VISIBLE
         }
 
         override fun onStopTrackingTouch(seekBar: SeekBar) {
             val targetSec = seekBar.progress.toDouble() / SEEK_BAR_PRECISION
             player.timePos = targetSec
             userIsOperatingSeekbar = false
+            binding.seekPreviewTxt.visibility = View.GONE
+            if (wasPlayingBeforeSliderScrub) {
+                player.paused = false
+                wasPlayingBeforeSliderScrub = false
+            }
             showControls() // re-trigger display timeout
         }
     }
