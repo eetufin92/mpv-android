@@ -18,5 +18,16 @@ else
 	./scripts/config.py set MBEDTLS_AESNI_C
 fi
 
-make -j$cores no_test
-make DESTDIR="$prefix_dir" install
+# since 3.6.6 mbedTLS defaults to /dev/random, which is known to block unnecessarily
+./scripts/config.py set MBEDTLS_PLATFORM_DEV_RANDOM '"/dev/urandom"'
+
+# Enable threading, since both ffmpeg and libcurl use mbedTLS
+./scripts/config.py set MBEDTLS_THREADING_C
+./scripts/config.py set MBEDTLS_THREADING_PTHREAD
+
+opts=(
+	# prevent linking with -lpthread, which does not exist on Android
+	'THREADING=bionic'
+)
+make "${opts[@]}" -j$cores no_test
+make "${opts[@]}" DESTDIR="$prefix_dir" install

@@ -12,7 +12,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -30,7 +30,7 @@ jobs:
           echo "EOF" >> $GITHUB_OUTPUT
 
       - name: set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           java-version: '17'
           distribution: 'temurin'
@@ -39,7 +39,7 @@ jobs:
       - name: Export env vars
         run: buildscripts/include/ci.sh export >>$GITHUB_ENV
 
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: gh-cache/
           key: "${{ env.CACHE_IDENTIFIER }}-arm64"
@@ -48,7 +48,7 @@ jobs:
       - name: Install packages
         run: |
           sudo apt-get update
-          sudo apt-get install autoconf pkgconf libtool ninja-build python3-pip gperf
+          sudo apt-get install autoconf pkgconf libtool ninja-build python3-pip gperf nasm
           sudo pip3 install meson
 
       - name: Download or build deps
