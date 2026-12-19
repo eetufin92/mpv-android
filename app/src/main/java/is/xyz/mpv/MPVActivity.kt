@@ -92,6 +92,8 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
 
     private val psc = Utils.PlaybackStateCache()
     private var mediaSession: MediaSessionCompat? = null
+    private val localContentProxy by lazy { LocalContentProxy(applicationContext.contentResolver) }
+    private var resolvedContentTitle: String? = null
 
     private lateinit var binding: PlayerBinding
     private lateinit var gestures: TouchGestures
@@ -529,9 +531,16 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
         updateOrientation(true)
 
         // Parse the intent
+        resolvedContentTitle = null
         val filepath = parsePathFromIntent(intent)
         if (intent.action == Intent.ACTION_VIEW) {
             parseIntentExtras(intent.extras)
+        } else {
+            onloadCommands.clear()
+        }
+        val contentTitle = resolvedContentTitle
+        if (!contentTitle.isNullOrEmpty() && onloadCommands.none { it.size >= 2 && it[1] == "file-local-options/force-media-title" }) {
+            onloadCommands.add(arrayOf("set", "file-local-options/force-media-title", contentTitle))
         }
 
         if (filepath == null) {
@@ -614,6 +623,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
 
         player.removeObserver(this)
         player.destroy()
+        localContentProxy.close()
         super.onDestroy()
     }
 
@@ -623,9 +633,19 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
 
         // Happens when mpv is still running (not necessarily playing) and the user selects a new
         // file to be played from another app
+        resolvedContentTitle = null
         val filepath = intent?.let { parsePathFromIntent(it) }
         if (filepath == null) {
             return
+        }
+        if (intent.action == Intent.ACTION_VIEW) {
+            parseIntentExtras(intent.extras)
+        } else {
+            onloadCommands.clear()
+        }
+        val contentTitle = resolvedContentTitle
+        if (!contentTitle.isNullOrEmpty() && onloadCommands.none { it.size >= 2 && it[1] == "file-local-options/force-media-title" }) {
+            onloadCommands.add(arrayOf("set", "file-local-options/force-media-title", contentTitle))
         }
 
         if (!activityIsForeground && didResumeBackgroundPlayback) {
@@ -1363,21 +1383,31 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
     private fun translateContentUri(uri: Uri): String {
         val resolver = applicationContext.contentResolver
         Log.v(TAG, "Resolving content URI: $uri")
-        try {
-            resolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                // See if we can skip the indirection and read the real file directly
-                val path = Utils.findRealPath(pfd.fd)
-                if (path != null) {
-                    Log.v(TAG, "Found real file path: $path")
-                    return path
+        if (LocalContentProxy.isLikelyLocalAuthority(uri.authority)) {
+            try {
+                resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    // See if we can skip the indirection and read the real file directly
+                    val path = Utils.findRealPath(pfd.fd)
+                    if (path != null) {
+                        Log.v(TAG, "Found real file path: $path")
+                        return path
+                    }
                 }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to open content fd: $e")
             }
-        } catch(e: Exception) {
-            Log.e(TAG, "Failed to open content fd: $e")
         }
 
-        // Otherwise, just let mpv open the content URI directly via ffmpeg
-        return uri.toString()
+        return try {
+            val entry = localContentProxy.register(uri)
+            if (resolvedContentTitle == null && !entry.displayName.isNullOrEmpty()) {
+                resolvedContentTitle = entry.displayName
+            }
+            entry.url
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to proxy content URI, falling back to ffmpeg: $e")
+            uri.toString()
+        }
     }
 
     private fun parseIntentExtras(extras: Bundle?) {

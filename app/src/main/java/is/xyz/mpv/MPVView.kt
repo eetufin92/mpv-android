@@ -103,10 +103,14 @@ internal class MPVView(context: Context, attrs: AttributeSet) : BaseMPVView(cont
 
         if (sharedPreferences.getBoolean("disable_auto_subtitles", false))
             MPVLib.setOptionString("sid", "no")
-        // Limit demuxer cache since the defaults are too high for mobile devices
-        val cacheMegs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) 64 else 32
+        // Limit demuxer cache since the defaults are too high for mobile devices, while keeping
+        // enough headroom and stream buffering for high-bitrate SMB/HTTP streams
+        val cacheMegs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) 128 else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) 64 else 32
+        val backMegs = if (cacheMegs >= 128) 64 else cacheMegs
         MPVLib.setOptionString("demuxer-max-bytes", "${cacheMegs * 1024 * 1024}")
-        MPVLib.setOptionString("demuxer-max-back-bytes", "${cacheMegs * 1024 * 1024}")
+        MPVLib.setOptionString("demuxer-max-back-bytes", "${backMegs * 1024 * 1024}")
+        MPVLib.setOptionString("stream-buffer-size", "${4 * 1024 * 1024}")
+        MPVLib.setOptionString("network-timeout", "30")
         //
         val screenshotDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
         screenshotDir.mkdirs()
@@ -359,7 +363,17 @@ internal class MPVView(context: Context, attrs: AttributeSet) : BaseMPVView(cont
         get() = MPVLib.getPropertyDouble("video-pan-y")
         set(v) { MPVLib.setPropertyDouble("video-pan-y", v ?: 0.0) }
 
-    fun cyclePause() = MPVLib.command(arrayOf("cycle", "pause"))
+    fun cyclePause() {
+        if (MPVLib.getPropertyBoolean("eof-reached") == true) {
+            val pos = MPVLib.getPropertyDouble("time-pos") ?: 0.0
+            val dur = MPVLib.getPropertyDouble("duration") ?: 0.0
+            val target = if (dur > 0.0 && pos >= dur - 2.0) 0.0 else pos.coerceAtLeast(0.0)
+            MPVLib.command(arrayOf("seek", target.toString(), "absolute"))
+            paused = false
+        } else {
+            MPVLib.command(arrayOf("cycle", "pause"))
+        }
+    }
     fun cycleAudio() = MPVLib.command(arrayOf("cycle", "audio"))
     fun cycleSub() = MPVLib.command(arrayOf("cycle", "sub"))
     fun cycleHwdec() = MPVLib.command(arrayOf("cycle-values", "hwdec", HWDECS, "no"))
